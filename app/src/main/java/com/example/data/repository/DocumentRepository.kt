@@ -105,6 +105,10 @@ class DocumentRepository(
     }
 
     suspend fun ensureSampleDocumentsExist() = withContext(Dispatchers.IO) {
+        val initialSamples = com.example.data.engine.SampleDocumentProvider.createInitialSampleDocuments(context)
+        if (initialSamples.isNotEmpty()) {
+            documentDao.insertDocuments(initialSamples)
+        }
         scanDeviceDocuments()
     }
 
