@@ -1,0 +1,8 @@
+{
+  "name": "PDF Office",
+  "description": "Professional native Android document management, PDF reader & annotator, document scanner, file manager, and office document suite.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
