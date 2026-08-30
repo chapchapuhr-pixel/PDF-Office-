@@ -152,6 +152,27 @@ fun DocuProApp(initialUri: Uri? = null) {
                 DocuProBottomNav(
                     currentRoute = currentRoute,
                     onNavigate = { route ->
+                        if (route == Screen.Files.route) {
+                            // Automatically open phone internal files so user can find where document is saved
+                            try {
+                                openPhoneFilesLauncher.launch(
+                                    arrayOf(
+                                        "application/pdf",
+                                        "application/msword",
+                                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                                        "application/vnd.ms-excel",
+                                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                        "application/vnd.ms-powerpoint",
+                                        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                                        "text/plain",
+                                        "text/csv",
+                                        "*/*"
+                                    )
+                                )
+                            } catch (e: Exception) {
+                                e.printStackTrace()
+                            }
+                        }
                         navController.navigate(route) {
                             popUpTo(navController.graph.findStartDestination().id) {
                                 saveState = true

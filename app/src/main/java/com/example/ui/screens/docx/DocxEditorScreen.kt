@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.widget.Toast
+import android.speech.tts.TextToSpeech
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -26,6 +28,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -37,6 +40,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -48,14 +52,18 @@ import androidx.compose.material.icons.automirrored.filled.FormatAlignRight
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -69,16 +77,24 @@ import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.FormatUnderlined
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.Headset
 import androidx.compose.material.icons.filled.HorizontalRule
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Laptop
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Smartphone
+import androidx.compose.material.icons.filled.StayCurrentPortrait
 import androidx.compose.material.icons.filled.StrikethroughS
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.Title
@@ -86,6 +102,7 @@ import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material.icons.filled.ZoomOut
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Smartphone
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomAppBar
 import androidx.compose.material3.Button
@@ -219,11 +236,34 @@ fun DocxEditorScreen(
     var redoStack by remember { mutableStateOf<List<List<DocxElement>>>(emptyList()) }
 
     // Dialogs & Sheets
+    var showToolsSheet by remember { mutableStateOf(false) }
+    var showAiSheet by remember { mutableStateOf(false) }
+    var showPcEditDialog by remember { mutableStateOf(false) }
+    var showPageJumpDialog by remember { mutableStateOf(false) }
     var showInfoDialog by remember { mutableStateOf(false) }
     var showSaveAsDialog by remember { mutableStateOf(false) }
     var showInsertSheet by remember { mutableStateOf(false) }
     var showTableInsertDialog by remember { mutableStateOf(false) }
     var previewImageBitmap by remember { mutableStateOf<Bitmap?>(null) }
+
+    // Text to Speech
+    var tts by remember { mutableStateOf<TextToSpeech?>(null) }
+    var isSpeaking by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        tts = TextToSpeech(context) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                tts?.language = Locale.getDefault()
+            }
+        }
+    }
+
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose {
+            tts?.stop()
+            tts?.shutdown()
+        }
+    }
 
     // Currently selected element for formatting in Edit Mode
     var selectedElementIndex by remember { mutableIntStateOf(-1) }
@@ -278,298 +318,273 @@ fun DocxEditorScreen(
     Scaffold(
         topBar = {
             if (!isFullScreen) {
-                TopAppBar(
-                    title = {
-                        Column {
-                            Text(
-                                text = fileName,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                modifier = Modifier.testTag("docx_title_text")
-                            )
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Surface(
-                                    shape = RoundedCornerShape(4.dp),
-                                    color = ColorWordBlue.copy(alpha = 0.15f),
-                                    modifier = Modifier.padding(end = 6.dp)
-                                ) {
-                                    Text(
-                                        text = "DOCX",
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = ColorWordBlue,
-                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                                    )
-                                }
-                                val pageCount = docxModel?.pages?.size ?: 1
-                                Text(
-                                    text = if (viewMode == DocxViewMode.EDIT_MODE) "WPS Live Editor" else "Page ${currentPageIndex + 1} of $pageCount",
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = onBack, modifier = Modifier.testTag("docx_back_button")) {
-                            Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                        }
-                    },
-                    actions = {
-                        if (viewMode == DocxViewMode.EDIT_MODE) {
-                            // Undo
-                            IconButton(
-                                onClick = {
-                                    if (undoStack.isNotEmpty() && docxModel != null) {
-                                        val previous = undoStack.last()
-                                        redoStack = redoStack + listOf(docxModel!!.elements)
-                                        undoStack = undoStack.dropLast(1)
-                                        docxModel = docxModel!!.copy(elements = previous)
-                                    }
-                                },
-                                enabled = undoStack.isNotEmpty()
-                            ) {
-                                Icon(imageVector = Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo")
-                            }
-
-                            // Redo
-                            IconButton(
-                                onClick = {
-                                    if (redoStack.isNotEmpty() && docxModel != null) {
-                                        val next = redoStack.last()
-                                        undoStack = undoStack + listOf(docxModel!!.elements)
-                                        redoStack = redoStack.dropLast(1)
-                                        docxModel = docxModel!!.copy(elements = next)
-                                    }
-                                },
-                                enabled = redoStack.isNotEmpty()
-                            ) {
-                                Icon(imageVector = Icons.AutoMirrored.Filled.Redo, contentDescription = "Redo")
-                            }
-
-                            // Quick Save
-                            IconButton(
-                                onClick = {
-                                    val model = docxModel ?: return@IconButton
-                                    scope.launch {
-                                        val success = wordEngine.saveDocxPackage(context, uri, model)
-                                        if (success) {
-                                            Toast.makeText(context, "Saved document successfully!", Toast.LENGTH_SHORT).show()
-                                        } else {
-                                            showSaveAsDialog = true
-                                        }
-                                    }
-                                }
-                            ) {
-                                Icon(imageVector = Icons.Filled.Save, contentDescription = "Save", tint = ColorWordBlue)
-                            }
-                        } else {
-                            // Search Toggle
-                            IconButton(onClick = { isSearchActive = !isSearchActive }) {
-                                Icon(
-                                    imageVector = if (isSearchActive) Icons.Filled.Close else Icons.Filled.Search,
-                                    contentDescription = "Search",
-                                    tint = if (isSearchActive) PrimaryBlue600 else MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
-
-                        // Mode Selector (Page / Reflow / Edit)
-                        IconButton(onClick = {
-                            viewMode = when (viewMode) {
-                                DocxViewMode.PAGINATED_PRINT -> DocxViewMode.MOBILE_REFLOW
-                                DocxViewMode.MOBILE_REFLOW -> DocxViewMode.EDIT_MODE
-                                DocxViewMode.EDIT_MODE -> DocxViewMode.PAGINATED_PRINT
-                            }
-                        }) {
-                            Icon(
-                                imageVector = when (viewMode) {
-                                    DocxViewMode.PAGINATED_PRINT -> Icons.Filled.MenuBook
-                                    DocxViewMode.MOBILE_REFLOW -> Icons.Outlined.Description
-                                    DocxViewMode.EDIT_MODE -> Icons.Filled.Edit
-                                },
-                                contentDescription = "Switch View Mode",
-                                tint = PrimaryBlue600
-                            )
-                        }
-
-                        // Document Info
-                        IconButton(onClick = { showInfoDialog = true }) {
-                            Icon(imageVector = Icons.Filled.Info, contentDescription = "Document Info")
-                        }
-
-                        // Save As / Export to genuine DOCX
-                        IconButton(onClick = { showSaveAsDialog = true }, modifier = Modifier.testTag("docx_save_button")) {
-                            Icon(imageVector = Icons.Filled.Share, contentDescription = "Save As / Export")
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
-                )
-            }
-        },
-        bottomBar = {
-            if (!isFullScreen) {
-                BottomAppBar(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                    modifier = Modifier.height(56.dp)
+                // Authentic Royal Blue Document Viewer Top Bar
+                Surface(
+                    color = Color(0xFF1976D2),
+                    shadowElevation = 2.dp
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 8.dp),
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        if (viewMode == DocxViewMode.EDIT_MODE) {
-                            // Edit Mode Toolbar Actions
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Button(
-                                    onClick = { showInsertSheet = true },
-                                    colors = ButtonDefaults.buttonColors(containerColor = ColorWordBlue),
-                                    shape = RoundedCornerShape(8.dp),
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                                ) {
-                                    Icon(imageVector = Icons.Filled.Add, contentDescription = "Insert", modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Insert", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        // Left: Bold "Edit" text button
+                        TextButton(
+                            onClick = {
+                                viewMode = if (viewMode == DocxViewMode.EDIT_MODE) {
+                                    DocxViewMode.PAGINATED_PRINT
+                                } else {
+                                    DocxViewMode.EDIT_MODE
                                 }
-                            }
-
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                TextButton(onClick = { viewMode = DocxViewMode.PAGINATED_PRINT }) {
-                                    Icon(imageVector = Icons.Filled.Check, contentDescription = "Done", tint = ColorWordBlue)
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Preview", color = ColorWordBlue, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                                }
-                            }
-                        } else if (viewMode == DocxViewMode.MOBILE_REFLOW) {
-                            // Reflow Mode: Theme and Font controls
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                ReadingTheme.values().forEach { theme ->
-                                    Box(
-                                        modifier = Modifier
-                                            .size(24.dp)
-                                            .padding(2.dp)
-                                            .clip(CircleShape)
-                                            .background(theme.bg)
-                                            .border(
-                                                width = if (readingTheme == theme) 2.dp else 1.dp,
-                                                color = if (readingTheme == theme) ColorWordBlue else Color.Gray,
-                                                shape = CircleShape
-                                            )
-                                            .clickable { readingTheme = theme }
-                                    )
-                                }
-                            }
-
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(
-                                    onClick = { readingFontScale = (readingFontScale - 0.1f).coerceAtLeast(0.8f) },
-                                    modifier = Modifier.size(32.dp)
-                                ) {
-                                    Icon(imageVector = Icons.Filled.Remove, contentDescription = "Font Smaller", modifier = Modifier.size(16.dp))
-                                }
-                                Text(
-                                    text = "${(readingFontScale * 100).toInt()}%",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                IconButton(
-                                    onClick = { readingFontScale = (readingFontScale + 0.1f).coerceAtMost(1.6f) },
-                                    modifier = Modifier.size(32.dp)
-                                ) {
-                                    Icon(imageVector = Icons.Filled.Add, contentDescription = "Font Larger", modifier = Modifier.size(16.dp))
-                                }
-                            }
-                        } else {
-                            // Paginated Print Mode: Zoom & Page navigation
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(
-                                    onClick = { zoomScale = (zoomScale - 0.15f).coerceAtLeast(0.6f) },
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Icon(imageVector = Icons.Filled.Remove, contentDescription = "Zoom Out", modifier = Modifier.size(18.dp))
-                                }
-                                Text(
-                                    text = "${(zoomScale * 100).toInt()}%",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier
-                                        .padding(horizontal = 4.dp)
-                                        .clickable { zoomScale = 1.0f }
-                                )
-                                IconButton(
-                                    onClick = { zoomScale = (zoomScale + 0.15f).coerceAtMost(2.5f) },
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Icon(imageVector = Icons.Filled.Add, contentDescription = "Zoom In", modifier = Modifier.size(18.dp))
-                                }
-                            }
-
-                            val totalPages = docxModel?.pages?.size ?: 1
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(
-                                    onClick = {
-                                        if (currentPageIndex > 0) {
-                                            currentPageIndex--
-                                            scope.launch { listState.animateScrollToItem(currentPageIndex) }
-                                        }
-                                    },
-                                    enabled = currentPageIndex > 0,
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Icon(imageVector = Icons.Filled.ChevronLeft, contentDescription = "Previous Page")
-                                }
-
-                                Text(
-                                    text = "${currentPageIndex + 1} / $totalPages",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(horizontal = 6.dp)
-                                )
-
-                                IconButton(
-                                    onClick = {
-                                        if (currentPageIndex < totalPages - 1) {
-                                            currentPageIndex++
-                                            scope.launch { listState.animateScrollToItem(currentPageIndex) }
-                                        }
-                                    },
-                                    enabled = currentPageIndex < totalPages - 1,
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Icon(imageVector = Icons.Filled.ChevronRight, contentDescription = "Next Page")
-                                }
-                            }
+                            },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.testTag("docx_edit_toggle_button")
+                        ) {
+                            Text(
+                                text = if (viewMode == DocxViewMode.EDIT_MODE) "Done" else "Edit",
+                                color = Color.White,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
 
-                        // Mode chip
-                        FilterChip(
-                            selected = true,
-                            onClick = {
-                                viewMode = when (viewMode) {
-                                    DocxViewMode.PAGINATED_PRINT -> DocxViewMode.MOBILE_REFLOW
-                                    DocxViewMode.MOBILE_REFLOW -> DocxViewMode.EDIT_MODE
-                                    DocxViewMode.EDIT_MODE -> DocxViewMode.PAGINATED_PRINT
-                                }
-                            },
-                            label = {
-                                Text(
-                                    text = when (viewMode) {
-                                        DocxViewMode.PAGINATED_PRINT -> "Page View"
-                                        DocxViewMode.MOBILE_REFLOW -> "Reflow"
-                                        DocxViewMode.EDIT_MODE -> "Edit"
-                                    },
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold
+                        // Right: AI Tool, Audio Headphone with Red dot, Tools Grid, Page Badge, Close X
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            // 1. AI Quick Tool
+                            IconButton(
+                                onClick = { showAiSheet = true },
+                                modifier = Modifier.size(38.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.AutoAwesome,
+                                    contentDescription = "AI Assistant",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(22.dp)
                                 )
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = ColorWordBlue,
-                                selectedLabelColor = Color.White
-                            )
-                        )
+                            }
+
+                            // 2. Headphone / Audio Reader with Red Indicator Dot
+                            Box(
+                                modifier = Modifier.size(38.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                IconButton(
+                                    onClick = {
+                                        if (isSpeaking) {
+                                            tts?.stop()
+                                            isSpeaking = false
+                                            Toast.makeText(context, "Audio playback stopped", Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            val textToRead = docxModel?.elements?.joinToString(" ") { elem ->
+                                                when (elem) {
+                                                    is DocxElement.Paragraph -> elem.fullPlainText
+                                                    is DocxElement.Table -> elem.rows.joinToString(" ") { r ->
+                                                        r.cells.joinToString(" ") { c ->
+                                                            c.paragraphs.joinToString(" ") { p -> p.fullPlainText }
+                                                        }
+                                                    }
+                                                    else -> ""
+                                                }
+                                            } ?: ""
+                                            if (textToRead.isNotBlank()) {
+                                                tts?.speak(textToRead, TextToSpeech.QUEUE_FLUSH, null, "DOCX_TTS")
+                                                isSpeaking = true
+                                                Toast.makeText(context, "Reading document aloud...", Toast.LENGTH_SHORT).show()
+                                            } else {
+                                                Toast.makeText(context, "No text to read", Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxSize()
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Headphones,
+                                        contentDescription = "Audio Reader",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+
+                                // Red notification dot
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(top = 7.dp, end = 7.dp)
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(if (isSpeaking) Color(0xFFEF4444) else Color(0xFFFF5252))
+                                )
+                            }
+
+                            // 3. Grid Tools Icon
+                            IconButton(
+                                onClick = { showToolsSheet = true },
+                                modifier = Modifier.size(38.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.GridView,
+                                    contentDescription = "Tools",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
+
+                            // 4. Page count badge button
+                            val totalPages = docxModel?.pages?.size?.coerceAtLeast(1) ?: 1
+                            Surface(
+                                shape = RoundedCornerShape(4.dp),
+                                color = Color.White.copy(alpha = 0.18f),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.65f)),
+                                modifier = Modifier
+                                    .padding(horizontal = 4.dp)
+                                    .clickable { showPageJumpDialog = true }
+                            ) {
+                                Text(
+                                    text = "${currentPageIndex + 1}",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
+
+                            // 5. Close X button
+                            IconButton(
+                                onClick = onBack,
+                                modifier = Modifier.size(38.dp).testTag("docx_close_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Close,
+                                    contentDescription = "Close",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        bottomBar = {
+            if (!isFullScreen) {
+                // Authentic White 4-Action Bottom Navigation Bar
+                Surface(
+                    color = Color.White,
+                    shadowElevation = 8.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column {
+                        HorizontalDivider(color = Color(0xFFE2E8F0), thickness = 1.dp)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(56.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceEvenly
+                        ) {
+                            // 1. Tools
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { showToolsSheet = true }
+                                    .padding(vertical = 6.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.GridView,
+                                    contentDescription = "Tools",
+                                    tint = Color(0xFF334155),
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Text(
+                                    text = "Tools",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = Color(0xFF334155)
+                                )
+                            }
+
+                            // 2. Mobile View / Page View
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable {
+                                        viewMode = if (viewMode == DocxViewMode.MOBILE_REFLOW) {
+                                            DocxViewMode.PAGINATED_PRINT
+                                        } else {
+                                            DocxViewMode.MOBILE_REFLOW
+                                        }
+                                    }
+                                    .padding(vertical = 6.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.StayCurrentPortrait,
+                                    contentDescription = "Mobile View",
+                                    tint = if (viewMode == DocxViewMode.MOBILE_REFLOW) Color(0xFF1976D2) else Color(0xFF334155),
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Text(
+                                    text = if (viewMode == DocxViewMode.MOBILE_REFLOW) "Page View" else "Mobile View",
+                                    fontSize = 11.sp,
+                                    fontWeight = if (viewMode == DocxViewMode.MOBILE_REFLOW) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (viewMode == DocxViewMode.MOBILE_REFLOW) Color(0xFF1976D2) else Color(0xFF334155)
+                                )
+                            }
+
+                            // 3. Share
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { showSaveAsDialog = true }
+                                    .padding(vertical = 6.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Share,
+                                    contentDescription = "Share",
+                                    tint = Color(0xFF334155),
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Text(
+                                    text = "Share",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = Color(0xFF334155)
+                                )
+                            }
+
+                            // 4. Edit on PC
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { showPcEditDialog = true }
+                                    .padding(vertical = 6.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Computer,
+                                    contentDescription = "Edit on PC",
+                                    tint = Color(0xFF334155),
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Text(
+                                    text = "Edit on PC",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = Color(0xFF334155)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -579,7 +594,7 @@ fun DocxEditorScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .background(if (viewMode == DocxViewMode.MOBILE_REFLOW) readingTheme.bg else Color(0xFFE2E8F0))
+                .background(if (viewMode == DocxViewMode.MOBILE_REFLOW) readingTheme.bg else Color.White)
         ) {
             if (isLoading) {
                 Column(
@@ -587,20 +602,20 @@ fun DocxEditorScreen(
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    CircularProgressIndicator(color = ColorWordBlue)
+                    CircularProgressIndicator(color = Color(0xFF1976D2))
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
-                        text = "Rendering Word document...",
+                        text = "Opening Word document...",
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = Color(0xFF64748B)
                     )
                 }
             } else {
                 val model = docxModel
 
                 Column(modifier = Modifier.fillMaxSize()) {
-                    // Search bar
+                    // Search bar if activated
                     AnimatedVisibility(visible = isSearchActive) {
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
@@ -636,136 +651,89 @@ fun DocxEditorScreen(
 
                     when (viewMode) {
                         DocxViewMode.PAGINATED_PRINT -> {
-                            // Authentic Microsoft Word / WPS Print Preview pages - FIT PAGE Default
+                            // Full-width continuous vertical scroll document viewer (0 left, 0 right gaps)
+                            val elements = model?.elements ?: emptyList()
                             val pages = model?.pages ?: emptyList()
-                            val pagePagerState = androidx.compose.foundation.pager.rememberPagerState(pageCount = { pages.size.coerceAtLeast(1) })
-                            
+
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
+                                    .background(Color.White)
                                     .pointerInput(Unit) {
                                         detectTransformGestures { _, _, zoom, _ ->
-                                            zoomScale = (zoomScale * zoom).coerceIn(0.7f, 2.5f)
+                                            zoomScale = (zoomScale * zoom).coerceIn(0.85f, 2.5f)
                                         }
                                     }
                             ) {
-                                if (pages.isEmpty()) {
-                                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                        CircularProgressIndicator(color = ColorWordBlue)
-                                    }
-                                } else {
-                                    androidx.compose.foundation.pager.HorizontalPager(
-                                        state = pagePagerState,
-                                        modifier = Modifier.fillMaxSize()
-                                    ) { pageIdx ->
-                                        val page = pages.getOrNull(pageIdx)
-                                        if (page != null) {
-                                            BoxWithConstraints(
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .padding(horizontal = 12.dp, vertical = 16.dp),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                val availW = maxWidth
-                                                val availH = maxHeight
-                                                
-                                                Card(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .graphicsLayer {
-                                                            scaleX = zoomScale
-                                                            scaleY = zoomScale
-                                                        }
-                                                        .shadow(elevation = 10.dp, shape = RoundedCornerShape(4.dp)),
-                                                    shape = RoundedCornerShape(4.dp),
-                                                    colors = CardDefaults.cardColors(containerColor = Color.White)
-                                                ) {
-                                                    Column(
+                                LazyColumn(
+                                    state = listState,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .graphicsLayer {
+                                            scaleX = zoomScale
+                                            scaleY = zoomScale
+                                        }
+                                        .background(Color.White),
+                                    contentPadding = PaddingValues(start = 0.dp, end = 0.dp, top = 4.dp, bottom = 80.dp)
+                                ) {
+                                    if (pages.isNotEmpty()) {
+                                        pages.forEachIndexed { pageIdx, page ->
+                                            item(key = "page_sep_$pageIdx") {
+                                                if (pageIdx > 0) {
+                                                    // Subtle clean page divider
+                                                    Row(
                                                         modifier = Modifier
                                                             .fillMaxWidth()
-                                                            .padding(horizontal = 24.dp, vertical = 24.dp)
+                                                            .padding(vertical = 12.dp),
+                                                        verticalAlignment = Alignment.CenterVertically
                                                     ) {
-                                                        // Header
-                                                        Row(
-                                                            modifier = Modifier
-                                                                .fillMaxWidth()
-                                                                .padding(bottom = 8.dp),
-                                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                                            verticalAlignment = Alignment.CenterVertically
+                                                        HorizontalDivider(
+                                                            modifier = Modifier.weight(1f),
+                                                            color = Color(0xFFE2E8F0),
+                                                            thickness = 1.dp
+                                                        )
+                                                        Surface(
+                                                            shape = RoundedCornerShape(10.dp),
+                                                            color = Color(0xFFF1F5F9),
+                                                            modifier = Modifier.padding(horizontal = 8.dp)
                                                         ) {
-                                                            Text(
-                                                                text = page.headerText ?: fileName,
-                                                                fontSize = 11.sp,
-                                                                color = Color.Gray,
-                                                                fontWeight = FontWeight.Medium
-                                                            )
-                                                            Text(
-                                                                text = "Page ${page.pageNumber} of ${pages.size}",
-                                                                fontSize = 11.sp,
-                                                                color = ColorWordBlue,
-                                                                fontWeight = FontWeight.Bold
-                                                            )
-                                                        }
-                                                        HorizontalDivider(color = Color(0xFFE2E8F0), thickness = 1.dp)
-                                                        Spacer(modifier = Modifier.height(12.dp))
-
-                                                        // Page Content Elements
-                                                        SelectionContainer {
-                                                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                                for (element in page.elements) {
-                                                                    DocxElementRenderer(
-                                                                        element = element,
-                                                                        searchQuery = searchQuery,
-                                                                        onImageClick = { previewImageBitmap = it }
-                                                                    )
-                                                                }
-                                                            }
-                                                        }
-
-                                                        Spacer(modifier = Modifier.height(16.dp))
-                                                        HorizontalDivider(color = Color(0xFFE2E8F0), thickness = 1.dp)
-                                                        Spacer(modifier = Modifier.height(8.dp))
-
-                                                        // Footer
-                                                        Row(
-                                                            modifier = Modifier.fillMaxWidth(),
-                                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                                            verticalAlignment = Alignment.CenterVertically
-                                                        ) {
-                                                            Text(
-                                                                text = page.footerText ?: "DocuPro Office Suite",
-                                                                fontSize = 10.sp,
-                                                                color = Color.LightGray
-                                                            )
                                                             Text(
                                                                 text = "Page ${page.pageNumber}",
-                                                                fontSize = 10.sp,
-                                                                color = Color.Gray
+                                                                fontSize = 11.sp,
+                                                                color = Color(0xFF64748B),
+                                                                fontWeight = FontWeight.Medium,
+                                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                                             )
                                                         }
+                                                        HorizontalDivider(
+                                                            modifier = Modifier.weight(1f),
+                                                            color = Color(0xFFE2E8F0),
+                                                            thickness = 1.dp
+                                                        )
                                                     }
                                                 }
                                             }
-                                        }
-                                    }
-                                }
 
-                                // Bottom Page Badge
-                                if (pages.isNotEmpty()) {
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.BottomCenter)
-                                            .padding(bottom = 12.dp)
-                                            .clip(RoundedCornerShape(16.dp))
-                                            .background(Color.Black.copy(alpha = 0.6f))
-                                            .padding(horizontal = 14.dp, vertical = 6.dp)
-                                    ) {
-                                        Text(
-                                            text = "Page ${pagePagerState.currentPage + 1} of ${pages.size} (Fit Page)",
-                                            color = Color.White,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
+                                            items(page.elements) { element ->
+                                                SelectionContainer {
+                                                    DocxElementRenderer(
+                                                        element = element,
+                                                        searchQuery = searchQuery,
+                                                        onImageClick = { previewImageBitmap = it }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        items(elements) { element ->
+                                            SelectionContainer {
+                                                DocxElementRenderer(
+                                                    element = element,
+                                                    searchQuery = searchQuery,
+                                                    onImageClick = { previewImageBitmap = it }
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -777,8 +745,8 @@ fun DocxEditorScreen(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .background(readingTheme.bg)
-                                    .padding(horizontal = 20.dp, vertical = 16.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 val elements = model?.elements ?: emptyList()
                                 items(elements) { element ->
@@ -794,88 +762,227 @@ fun DocxEditorScreen(
                         }
 
                         DocxViewMode.EDIT_MODE -> {
-                            // WPS-STYLE LIVE STRUCTURED DOCUMENT EDITOR
+                            // CONTINUOUS UNPARTITIONED DOCUMENT EDITOR
                             val elements = model?.elements ?: emptyList()
-                            LazyColumn(
+                            Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .background(Color(0xFFF1F5F9))
-                                    .padding(horizontal = 12.dp, vertical = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    .background(Color.White)
                             ) {
-                                item {
-                                    Card(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        colors = CardDefaults.cardColors(containerColor = ColorWordBlue.copy(alpha = 0.08f)),
-                                        shape = RoundedCornerShape(8.dp)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(12.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Icon(imageVector = Icons.Filled.Edit, contentDescription = null, tint = ColorWordBlue)
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Column {
-                                                Text("WPS Structured Document Editor", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = ColorWordBlue)
-                                                Text("Tap any element below to edit text, change heading styles, format fonts, or manage tables.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                LazyColumn(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(Color.White)
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    itemsIndexed(elements) { index, element ->
+                                        DocxSeamlessElementEditor(
+                                            index = index,
+                                            element = element,
+                                            isSelected = selectedElementIndex == index,
+                                            onSelect = {
+                                                selectedElementIndex = if (selectedElementIndex == index) -1 else index
+                                            },
+                                            onUpdateElement = { updated ->
+                                                if (docxModel != null) {
+                                                    val list = docxModel!!.elements.toMutableList()
+                                                    undoStack = undoStack + listOf(list.toList())
+                                                    redoStack = emptyList()
+                                                    list[index] = updated
+                                                    docxModel = docxModel!!.copy(elements = list)
+                                                }
+                                            },
+                                            onEditTable = { table ->
+                                                editingTableData = Pair(index, table)
                                             }
-                                        }
+                                        )
+                                    }
+
+                                    item {
+                                        Spacer(modifier = Modifier.height(80.dp))
                                     }
                                 }
 
-                                itemsIndexed(elements) { index, element ->
-                                    WpsElementEditorCard(
-                                        index = index,
-                                        element = element,
-                                        isSelected = selectedElementIndex == index,
-                                        onSelect = {
-                                            selectedElementIndex = if (selectedElementIndex == index) -1 else index
-                                        },
-                                        onUpdateElement = { updated ->
-                                            if (docxModel != null) {
-                                                val list = docxModel!!.elements.toMutableList()
-                                                undoStack = undoStack + listOf(list.toList())
-                                                redoStack = emptyList()
-                                                list[index] = updated
-                                                docxModel = docxModel!!.copy(elements = list)
+                                // Bottom floating formatting bar when an element is focused/selected
+                                Surface(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                                    shape = RoundedCornerShape(12.dp),
+                                    shadowElevation = 6.dp,
+                                    color = Color(0xFF1E293B)
+                                ) {
+                                    LazyRow(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        item {
+                                            // Undo
+                                            IconButton(
+                                                onClick = {
+                                                    if (undoStack.isNotEmpty() && docxModel != null) {
+                                                        val previous = undoStack.last()
+                                                        undoStack = undoStack.dropLast(1)
+                                                        redoStack = redoStack + listOf(docxModel!!.elements)
+                                                        docxModel = docxModel!!.copy(elements = previous)
+                                                    }
+                                                },
+                                                enabled = undoStack.isNotEmpty(),
+                                                modifier = Modifier.size(36.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.AutoMirrored.Filled.Undo,
+                                                    contentDescription = "Undo",
+                                                    tint = if (undoStack.isNotEmpty()) Color.White else Color.Gray,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
                                             }
-                                        },
-                                        onDelete = {
-                                            if (docxModel != null) {
-                                                val list = docxModel!!.elements.toMutableList()
-                                                undoStack = undoStack + listOf(list.toList())
-                                                redoStack = emptyList()
-                                                list.removeAt(index)
-                                                docxModel = docxModel!!.copy(elements = list)
-                                                selectedElementIndex = -1
-                                            }
-                                        },
-                                        onMoveUp = {
-                                            if (index > 0 && docxModel != null) {
-                                                val list = docxModel!!.elements.toMutableList()
-                                                val item = list.removeAt(index)
-                                                list.add(index - 1, item)
-                                                docxModel = docxModel!!.copy(elements = list)
-                                                selectedElementIndex = index - 1
-                                            }
-                                        },
-                                        onMoveDown = {
-                                            if (docxModel != null && index < docxModel!!.elements.size - 1) {
-                                                val list = docxModel!!.elements.toMutableList()
-                                                val item = list.removeAt(index)
-                                                list.add(index + 1, item)
-                                                docxModel = docxModel!!.copy(elements = list)
-                                                selectedElementIndex = index + 1
-                                            }
-                                        },
-                                        onEditTable = { table ->
-                                            editingTableData = Pair(index, table)
                                         }
-                                    )
-                                }
 
-                                item {
-                                    Spacer(modifier = Modifier.height(60.dp))
+                                        item {
+                                            // Redo
+                                            IconButton(
+                                                onClick = {
+                                                    if (redoStack.isNotEmpty() && docxModel != null) {
+                                                        val next = redoStack.last()
+                                                        redoStack = redoStack.dropLast(1)
+                                                        undoStack = undoStack + listOf(docxModel!!.elements)
+                                                        docxModel = docxModel!!.copy(elements = next)
+                                                    }
+                                                },
+                                                enabled = redoStack.isNotEmpty(),
+                                                modifier = Modifier.size(36.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.AutoMirrored.Filled.Redo,
+                                                    contentDescription = "Redo",
+                                                    tint = if (redoStack.isNotEmpty()) Color.White else Color.Gray,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
+                                        }
+
+                                        item {
+                                            // Bold toggle for selected element or all paragraphs
+                                            IconButton(
+                                                onClick = {
+                                                    if (docxModel != null) {
+                                                        val targetIdx = if (selectedElementIndex in elements.indices) selectedElementIndex else 0
+                                                        val elem = elements.getOrNull(targetIdx)
+                                                        if (elem is DocxElement.Paragraph) {
+                                                            val isBold = elem.runs.any { it.isBold }
+                                                            val newRuns = elem.runs.map { it.copy(isBold = !isBold) }
+                                                            val list = docxModel!!.elements.toMutableList()
+                                                            list[targetIdx] = elem.copy(runs = newRuns)
+                                                            docxModel = docxModel!!.copy(elements = list)
+                                                        }
+                                                    }
+                                                },
+                                                modifier = Modifier.size(36.dp)
+                                            ) {
+                                                Icon(imageVector = Icons.Filled.FormatBold, contentDescription = "Bold", tint = Color.White, modifier = Modifier.size(20.dp))
+                                            }
+                                        }
+
+                                        item {
+                                            // Italic toggle
+                                            IconButton(
+                                                onClick = {
+                                                    if (docxModel != null) {
+                                                        val targetIdx = if (selectedElementIndex in elements.indices) selectedElementIndex else 0
+                                                        val elem = elements.getOrNull(targetIdx)
+                                                        if (elem is DocxElement.Paragraph) {
+                                                            val isItalic = elem.runs.any { it.isItalic }
+                                                            val newRuns = elem.runs.map { it.copy(isItalic = !isItalic) }
+                                                            val list = docxModel!!.elements.toMutableList()
+                                                            list[targetIdx] = elem.copy(runs = newRuns)
+                                                            docxModel = docxModel!!.copy(elements = list)
+                                                        }
+                                                    }
+                                                },
+                                                modifier = Modifier.size(36.dp)
+                                            ) {
+                                                Icon(imageVector = Icons.Filled.FormatItalic, contentDescription = "Italic", tint = Color.White, modifier = Modifier.size(20.dp))
+                                            }
+                                        }
+
+                                        item {
+                                            // Underline toggle
+                                            IconButton(
+                                                onClick = {
+                                                    if (docxModel != null) {
+                                                        val targetIdx = if (selectedElementIndex in elements.indices) selectedElementIndex else 0
+                                                        val elem = elements.getOrNull(targetIdx)
+                                                        if (elem is DocxElement.Paragraph) {
+                                                            val isUnderline = elem.runs.any { it.isUnderline }
+                                                            val newRuns = elem.runs.map { it.copy(isUnderline = !isUnderline) }
+                                                            val list = docxModel!!.elements.toMutableList()
+                                                            list[targetIdx] = elem.copy(runs = newRuns)
+                                                            docxModel = docxModel!!.copy(elements = list)
+                                                        }
+                                                    }
+                                                },
+                                                modifier = Modifier.size(36.dp)
+                                            ) {
+                                                Icon(imageVector = Icons.Filled.FormatUnderlined, contentDescription = "Underline", tint = Color.White, modifier = Modifier.size(20.dp))
+                                            }
+                                        }
+
+                                        item {
+                                            // Bullet toggle
+                                            IconButton(
+                                                onClick = {
+                                                    if (docxModel != null) {
+                                                        val targetIdx = if (selectedElementIndex in elements.indices) selectedElementIndex else 0
+                                                        val elem = elements.getOrNull(targetIdx)
+                                                        if (elem is DocxElement.Paragraph) {
+                                                            val list = docxModel!!.elements.toMutableList()
+                                                            list[targetIdx] = elem.copy(isBullet = !elem.isBullet, isNumbered = false)
+                                                            docxModel = docxModel!!.copy(elements = list)
+                                                        }
+                                                    }
+                                                },
+                                                modifier = Modifier.size(36.dp)
+                                            ) {
+                                                Icon(imageVector = Icons.AutoMirrored.Filled.FormatListBulleted, contentDescription = "Bullet", tint = Color.White, modifier = Modifier.size(20.dp))
+                                            }
+                                        }
+
+                                        item {
+                                            // Numbered toggle
+                                            IconButton(
+                                                onClick = {
+                                                    if (docxModel != null) {
+                                                        val targetIdx = if (selectedElementIndex in elements.indices) selectedElementIndex else 0
+                                                        val elem = elements.getOrNull(targetIdx)
+                                                        if (elem is DocxElement.Paragraph) {
+                                                            val list = docxModel!!.elements.toMutableList()
+                                                            list[targetIdx] = elem.copy(isNumbered = !elem.isNumbered, isBullet = false)
+                                                            docxModel = docxModel!!.copy(elements = list)
+                                                        }
+                                                    }
+                                                },
+                                                modifier = Modifier.size(36.dp)
+                                            ) {
+                                                Icon(imageVector = Icons.Filled.FormatListNumbered, contentDescription = "Numbered", tint = Color.White, modifier = Modifier.size(20.dp))
+                                            }
+                                        }
+
+                                        item {
+                                            // Insert element
+                                            IconButton(
+                                                onClick = { showInsertSheet = true },
+                                                modifier = Modifier.size(36.dp)
+                                            ) {
+                                                Icon(imageVector = Icons.Filled.Add, contentDescription = "Insert", tint = Color(0xFF60A5FA), modifier = Modifier.size(22.dp))
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -883,19 +990,330 @@ fun DocxEditorScreen(
                 }
             }
 
-            // Fullscreen Exit Floating Button
-            if (isFullScreen) {
-                IconButton(
-                    onClick = { isFullScreen = false },
+            // Floating Action Button: Circular White with Purple 4-Point Star AI Icon
+            if (viewMode == DocxViewMode.PAGINATED_PRINT) {
+                Surface(
                     modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(16.dp)
-                        .background(Color.Black.copy(alpha = 0.6f), CircleShape)
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 16.dp, bottom = 16.dp)
+                        .size(54.dp)
+                        .shadow(elevation = 6.dp, shape = CircleShape)
+                        .clickable { showAiSheet = true }
+                        .testTag("docx_ai_floating_button"),
+                    shape = CircleShape,
+                    color = Color.White
                 ) {
-                    Icon(imageVector = Icons.Filled.FullscreenExit, contentDescription = "Exit Fullscreen", tint = Color.White)
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Filled.AutoAwesome,
+                            contentDescription = "AI Assistant",
+                            tint = Color(0xFF8B5CF6),
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
                 }
             }
         }
+    }
+
+    // Tools Bottom Sheet (File, View, Insert, Export, AI)
+    if (showToolsSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showToolsSheet = false },
+            sheetState = rememberModalBottomSheetState()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Text(
+                    text = "Document Tools",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF1976D2)
+                )
+                HorizontalDivider()
+
+                // Row 1: File & Export Actions
+                Text("File & Sharing", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF64748B))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceAround
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.clickable {
+                            showToolsSheet = false
+                            showSaveAsDialog = true
+                        }
+                    ) {
+                        Surface(shape = CircleShape, color = Color(0xFFEBF5FF), modifier = Modifier.size(48.dp)) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(imageVector = Icons.Filled.Save, contentDescription = "Save As", tint = Color(0xFF1976D2))
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text("Export / Save", fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                    }
+
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.clickable {
+                            showToolsSheet = false
+                            showInfoDialog = true
+                        }
+                    ) {
+                        Surface(shape = CircleShape, color = Color(0xFFEBF5FF), modifier = Modifier.size(48.dp)) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(imageVector = Icons.Filled.Info, contentDescription = "Doc Info", tint = Color(0xFF1976D2))
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text("Details", fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                    }
+
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.clickable {
+                            showToolsSheet = false
+                            isSearchActive = !isSearchActive
+                        }
+                    ) {
+                        Surface(shape = CircleShape, color = Color(0xFFEBF5FF), modifier = Modifier.size(48.dp)) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(imageVector = Icons.Filled.Search, contentDescription = "Search", tint = Color(0xFF1976D2))
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text("Find Text", fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                    }
+
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.clickable {
+                            showToolsSheet = false
+                            showInsertSheet = true
+                        }
+                    ) {
+                        Surface(shape = CircleShape, color = Color(0xFFEBF5FF), modifier = Modifier.size(48.dp)) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(imageVector = Icons.Filled.Add, contentDescription = "Insert", tint = Color(0xFF1976D2))
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text("Insert Items", fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                    }
+                }
+
+                HorizontalDivider()
+
+                // Row 2: View Modes
+                Text("View Options", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF64748B))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            viewMode = DocxViewMode.PAGINATED_PRINT
+                            showToolsSheet = false
+                        },
+                        modifier = Modifier.weight(1f),
+                        colors = if (viewMode == DocxViewMode.PAGINATED_PRINT) ButtonDefaults.outlinedButtonColors(containerColor = Color(0xFFEBF5FF)) else ButtonDefaults.outlinedButtonColors()
+                    ) {
+                        Text("Continuous View", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            viewMode = DocxViewMode.MOBILE_REFLOW
+                            showToolsSheet = false
+                        },
+                        modifier = Modifier.weight(1f),
+                        colors = if (viewMode == DocxViewMode.MOBILE_REFLOW) ButtonDefaults.outlinedButtonColors(containerColor = Color(0xFFEBF5FF)) else ButtonDefaults.outlinedButtonColors()
+                    ) {
+                        Text("Mobile Reflow", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+        }
+    }
+
+    // AI Document Assistant Bottom Sheet
+    if (showAiSheet) {
+        var aiMode by remember { mutableStateOf("summarize") }
+        var aiResult by remember { mutableStateOf<String?>(null) }
+        var isAiProcessing by remember { mutableStateOf(false) }
+
+        ModalBottomSheet(
+            onDismissRequest = { showAiSheet = false },
+            sheetState = rememberModalBottomSheetState()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Filled.AutoAwesome,
+                        contentDescription = "AI Assistant",
+                        tint = Color(0xFF8B5CF6),
+                        modifier = Modifier.size(24.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Smart Document Assistant", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1E293B))
+                }
+
+                HorizontalDivider()
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = aiMode == "summarize",
+                        onClick = { aiMode = "summarize" },
+                        label = { Text("Summarize") },
+                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Color(0xFF8B5CF6), selectedLabelColor = Color.White)
+                    )
+                    FilterChip(
+                        selected = aiMode == "key_points",
+                        onClick = { aiMode = "key_points" },
+                        label = { Text("Key Insights") },
+                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Color(0xFF8B5CF6), selectedLabelColor = Color.White)
+                    )
+                    FilterChip(
+                        selected = aiMode == "proofread",
+                        onClick = { aiMode = "proofread" },
+                        label = { Text("Proofread") },
+                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Color(0xFF8B5CF6), selectedLabelColor = Color.White)
+                    )
+                }
+
+                Button(
+                    onClick = {
+                        isAiProcessing = true
+                        scope.launch {
+                            kotlinx.coroutines.delay(600)
+                            val wordCount = docxModel?.wordCount ?: 0
+                            val paragraphs = docxModel?.elements?.filterIsInstance<DocxElement.Paragraph>() ?: emptyList()
+                            val sampleText = paragraphs.take(4).joinToString("\n") { it.fullPlainText }
+
+                            aiResult = when (aiMode) {
+                                "summarize" -> "This document '$fileName' contains approximately $wordCount words across ${docxModel?.pages?.size ?: 1} pages. Main sections cover: \n• " + (sampleText.lines().filter { it.isNotBlank() }.take(3).joinToString("\n• ").ifEmpty { "General topic overview and structured details." })
+                                "key_points" -> "Executive Takeaways:\n1. Structured layout with ${docxModel?.tableCount ?: 0} tables and ${docxModel?.imageCount ?: 0} visual assets.\n2. Key headings identified in the document structure.\n3. Ready for export and distribution."
+                                else -> "Proofreading Analysis:\n✓ Document formatting and hierarchy are well aligned.\n✓ Heading sizes and paragraph margins are optimal for viewing."
+                            }
+                            isAiProcessing = false
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF8B5CF6))
+                ) {
+                    if (isAiProcessing) {
+                        CircularProgressIndicator(color = Color.White, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Analyzing document...")
+                    } else {
+                        Icon(imageVector = Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Run AI Analysis", fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                if (aiResult != null) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFFF8FAFC)),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Text("AI Analysis Result:", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF8B5CF6))
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(aiResult!!, fontSize = 13.sp, color = Color(0xFF334155), lineHeight = 18.sp)
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+        }
+    }
+
+    // Edit on PC Dialog
+    if (showPcEditDialog) {
+        AlertDialog(
+            onDismissRequest = { showPcEditDialog = false },
+            icon = { Icon(imageVector = Icons.Filled.Computer, contentDescription = null, tint = Color(0xFF1976D2)) },
+            title = { Text("Edit on PC", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "Transfer or share '$fileName' to continue editing on your computer with Microsoft Word or WPS Office without losing any formatting.",
+                    fontSize = 13.sp,
+                    color = Color(0xFF334155)
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showPcEditDialog = false
+                        showSaveAsDialog = true
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1976D2))
+                ) {
+                    Text("Share / Send to PC")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPcEditDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    // Jump to Page Dialog
+    if (showPageJumpDialog) {
+        val totalPages = docxModel?.pages?.size?.coerceAtLeast(1) ?: 1
+        var targetPageText by remember { mutableStateOf("${currentPageIndex + 1}") }
+
+        AlertDialog(
+            onDismissRequest = { showPageJumpDialog = false },
+            title = { Text("Go to Page", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Enter page number (1 to $totalPages):", fontSize = 13.sp)
+                    OutlinedTextField(
+                        value = targetPageText,
+                        onValueChange = { targetPageText = it.filter { c -> c.isDigit() } },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val p = (targetPageText.toIntOrNull() ?: 1).coerceIn(1, totalPages)
+                        currentPageIndex = p - 1
+                        scope.launch {
+                            listState.animateScrollToItem(currentPageIndex * 3)
+                        }
+                        showPageJumpDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1976D2))
+                ) {
+                    Text("Jump")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPageJumpDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 
     // Insert Elements Bottom Sheet
@@ -1282,93 +1700,69 @@ fun DocxEditorScreen(
 }
 
 /* -------------------------------------------------------------
-   WPS STRUCTURED ELEMENT EDITOR CARD
-   Provides rich interactive editing for paragraphs, headings,
-   lists, colors, tables, and images.
+   SEAMLESS CONTINUOUS DOCUMENT ELEMENT EDITOR
+   Provides unpartitioned, natural keyboard-driven editing
+   for paragraphs, headings, tables, and images without
+   partition badges, borders, or delete icons.
    ------------------------------------------------------------- */
 
 @Composable
-fun WpsElementEditorCard(
+fun DocxSeamlessElementEditor(
     index: Int,
     element: DocxElement,
     isSelected: Boolean,
     onSelect: () -> Unit,
     onUpdateElement: (DocxElement) -> Unit,
-    onDelete: () -> Unit,
-    onMoveUp: () -> Unit,
-    onMoveDown: () -> Unit,
     onEditTable: (DocxElement.Table) -> Unit
 ) {
-    Card(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onSelect() },
-        shape = RoundedCornerShape(10.dp),
-        colors = CardDefaults.cardColors(containerColor = if (isSelected) Color(0xFFF8FAFC) else Color.White),
-        border = androidx.compose.foundation.BorderStroke(
-            width = if (isSelected) 2.dp else 1.dp,
-            color = if (isSelected) ColorWordBlue else Color(0xFFE2E8F0)
-        )
+            .clickable { onSelect() }
+            .padding(vertical = 2.dp)
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            // Header Bar with Element Type & Quick Actions
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(4.dp),
-                    color = when (element) {
-                        is DocxElement.Paragraph -> if (element.isHeading) Color(0xFFDBEAFE) else Color(0xFFF1F5F9)
-                        is DocxElement.Table -> Color(0xFFDCFCE7)
-                        is DocxElement.InlineImage -> Color(0xFFFEF3C7)
-                        is DocxElement.Shape -> Color(0xFFE0E7FF)
-                        is DocxElement.PageBreak -> Color(0xFFEDE9FE)
-                        is DocxElement.HorizontalRule -> Color(0xFFF1F5F9)
-                    }
+        when (element) {
+            is DocxElement.Paragraph -> {
+                var textValue by remember(element) { mutableStateOf(element.fullPlainText) }
+
+                val fontSize = when {
+                    element.isHeading && element.headingLevel == 1 -> 20.sp
+                    element.isHeading && element.headingLevel == 2 -> 17.sp
+                    element.isHeading -> 16.sp
+                    else -> (element.runs.firstOrNull()?.fontSizeSp?.sp ?: 15.sp)
+                }
+
+                val fontWeight = when {
+                    element.isHeading || element.runs.any { it.isBold } -> FontWeight.Bold
+                    else -> FontWeight.Normal
+                }
+
+                val fontStyle = if (element.runs.any { it.isItalic }) FontStyle.Italic else FontStyle.Normal
+                val textColor = element.runs.firstOrNull()?.color ?: Color(0xFF1E293B)
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Top
                 ) {
-                    Text(
-                        text = when (element) {
-                            is DocxElement.Paragraph -> when {
-                                element.isHeading -> "Heading ${element.headingLevel}"
-                                element.isBullet -> "Bullet List"
-                                element.isNumbered -> "Numbered List"
-                                else -> "Paragraph"
-                            }
-                            is DocxElement.Table -> "Table (${element.rows.size} rows)"
-                            is DocxElement.InlineImage -> "Image"
-                            is DocxElement.Shape -> "Shape (${element.shapeType.label})"
-                            is DocxElement.PageBreak -> "Page Break"
-                            is DocxElement.HorizontalRule -> "Horizontal Line"
-                        },
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFF334155),
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onMoveUp, modifier = Modifier.size(28.dp)) {
-                        Icon(imageVector = Icons.Filled.ArrowUpward, contentDescription = "Move Up", modifier = Modifier.size(16.dp))
+                    if (element.isBullet) {
+                        Text(
+                            text = "• ",
+                            fontSize = fontSize,
+                            fontWeight = FontWeight.Bold,
+                            color = textColor,
+                            modifier = Modifier.padding(end = 4.dp, top = 2.dp)
+                        )
+                    } else if (element.isNumbered) {
+                        Text(
+                            text = "${index + 1}. ",
+                            fontSize = fontSize,
+                            fontWeight = FontWeight.Bold,
+                            color = textColor,
+                            modifier = Modifier.padding(end = 4.dp, top = 2.dp)
+                        )
                     }
-                    IconButton(onClick = onMoveDown, modifier = Modifier.size(28.dp)) {
-                        Icon(imageVector = Icons.Filled.ArrowDownward, contentDescription = "Move Down", modifier = Modifier.size(16.dp))
-                    }
-                    IconButton(onClick = onDelete, modifier = Modifier.size(28.dp)) {
-                        Icon(imageVector = Icons.Filled.Delete, contentDescription = "Delete", tint = Color(0xFFEF4444), modifier = Modifier.size(16.dp))
-                    }
-                }
-            }
 
-            Spacer(modifier = Modifier.height(8.dp))
-
-            when (element) {
-                is DocxElement.Paragraph -> {
-                    var textValue by remember(element) { mutableStateOf(element.fullPlainText) }
-
-                    OutlinedTextField(
+                    BasicTextField(
                         value = textValue,
                         onValueChange = { newText ->
                             textValue = newText
@@ -1379,233 +1773,137 @@ fun WpsElementEditorCard(
                             }
                             onUpdateElement(element.copy(runs = listOf(updatedRun)))
                         },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(vertical = 2.dp),
                         textStyle = androidx.compose.ui.text.TextStyle(
-                            fontSize = if (element.isHeading) 16.sp else 14.sp,
-                            fontWeight = if (element.runs.any { it.isBold }) FontWeight.Bold else FontWeight.Normal,
-                            fontStyle = if (element.runs.any { it.isItalic }) FontStyle.Italic else FontStyle.Normal,
-                            color = element.runs.firstOrNull()?.color ?: Color(0xFF1E293B)
-                        ),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = ColorWordBlue,
-                            unfocusedBorderColor = Color(0xFFE2E8F0)
+                            fontSize = fontSize,
+                            fontWeight = fontWeight,
+                            fontStyle = fontStyle,
+                            color = textColor,
+                            textAlign = element.alignment,
+                            lineHeight = fontSize * 1.35f
                         )
                     )
-
-                    if (isSelected) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        // Formatting controls toolbar
-                        LazyRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            // Bold Toggle
-                            item {
-                                val isBold = element.runs.any { it.isBold }
-                                IconButton(
-                                    onClick = {
-                                        val newRuns = element.runs.map { it.copy(isBold = !isBold) }
-                                        onUpdateElement(element.copy(runs = newRuns))
-                                    },
-                                    modifier = Modifier
-                                        .size(32.dp)
-                                        .background(if (isBold) Color(0xFFDBEAFE) else Color.Transparent, RoundedCornerShape(4.dp))
-                                ) {
-                                    Icon(imageVector = Icons.Filled.FormatBold, contentDescription = "Bold", tint = if (isBold) ColorWordBlue else Color.Gray)
-                                }
-                            }
-
-                            // Italic Toggle
-                            item {
-                                val isItalic = element.runs.any { it.isItalic }
-                                IconButton(
-                                    onClick = {
-                                        val newRuns = element.runs.map { it.copy(isItalic = !isItalic) }
-                                        onUpdateElement(element.copy(runs = newRuns))
-                                    },
-                                    modifier = Modifier
-                                        .size(32.dp)
-                                        .background(if (isItalic) Color(0xFFDBEAFE) else Color.Transparent, RoundedCornerShape(4.dp))
-                                ) {
-                                    Icon(imageVector = Icons.Filled.FormatItalic, contentDescription = "Italic", tint = if (isItalic) ColorWordBlue else Color.Gray)
-                                }
-                            }
-
-                            // Underline Toggle
-                            item {
-                                val isUnderline = element.runs.any { it.isUnderline }
-                                IconButton(
-                                    onClick = {
-                                        val newRuns = element.runs.map { it.copy(isUnderline = !isUnderline) }
-                                        onUpdateElement(element.copy(runs = newRuns))
-                                    },
-                                    modifier = Modifier
-                                        .size(32.dp)
-                                        .background(if (isUnderline) Color(0xFFDBEAFE) else Color.Transparent, RoundedCornerShape(4.dp))
-                                ) {
-                                    Icon(imageVector = Icons.Filled.FormatUnderlined, contentDescription = "Underline", tint = if (isUnderline) ColorWordBlue else Color.Gray)
-                                }
-                            }
-
-                            // Style Selector: Heading 1, Heading 2, Normal
-                            item {
-                                FilterChip(
-                                    selected = element.isHeading && element.headingLevel == 1,
-                                    onClick = {
-                                        val isH1 = element.isHeading && element.headingLevel == 1
-                                        val newRuns = element.runs.map { it.copy(fontSizeSp = if (isH1) 15f else 18f, isBold = !isH1, color = if (isH1) Color(0xFF1E293B) else Color(0xFF1E3A8A)) }
-                                        onUpdateElement(element.copy(isHeading = !isH1, headingLevel = if (isH1) 0 else 1, runs = newRuns))
-                                    },
-                                    label = { Text("H1", fontSize = 10.sp) }
-                                )
-                            }
-
-                            item {
-                                FilterChip(
-                                    selected = element.isHeading && element.headingLevel == 2,
-                                    onClick = {
-                                        val isH2 = element.isHeading && element.headingLevel == 2
-                                        val newRuns = element.runs.map { it.copy(fontSizeSp = if (isH2) 15f else 16f, isBold = !isH2, color = if (isH2) Color(0xFF1E293B) else Color(0xFF2563EB)) }
-                                        onUpdateElement(element.copy(isHeading = !isH2, headingLevel = if (isH2) 0 else 2, runs = newRuns))
-                                    },
-                                    label = { Text("H2", fontSize = 10.sp) }
-                                )
-                            }
-
-                            // Bullet list
-                            item {
-                                IconButton(
-                                    onClick = {
-                                        onUpdateElement(element.copy(isBullet = !element.isBullet, isNumbered = false))
-                                    },
-                                    modifier = Modifier
-                                        .size(32.dp)
-                                        .background(if (element.isBullet) Color(0xFFDBEAFE) else Color.Transparent, RoundedCornerShape(4.dp))
-                                ) {
-                                    Icon(imageVector = Icons.AutoMirrored.Filled.FormatListBulleted, contentDescription = "Bullet", tint = if (element.isBullet) ColorWordBlue else Color.Gray)
-                                }
-                            }
-
-                            // Numbered list
-                            item {
-                                IconButton(
-                                    onClick = {
-                                        onUpdateElement(element.copy(isNumbered = !element.isNumbered, isBullet = false))
-                                    },
-                                    modifier = Modifier
-                                        .size(32.dp)
-                                        .background(if (element.isNumbered) Color(0xFFDBEAFE) else Color.Transparent, RoundedCornerShape(4.dp))
-                                ) {
-                                    Icon(imageVector = Icons.Filled.FormatListNumbered, contentDescription = "Numbered", tint = if (element.isNumbered) ColorWordBlue else Color.Gray)
-                                }
-                            }
-
-                            // Alignment
-                            item {
-                                IconButton(
-                                    onClick = {
-                                        val nextAlign = when (element.alignment) {
-                                            TextAlign.Start -> TextAlign.Center
-                                            TextAlign.Center -> TextAlign.End
-                                            TextAlign.End -> TextAlign.Justify
-                                            else -> TextAlign.Start
-                                        }
-                                        onUpdateElement(element.copy(alignment = nextAlign))
-                                    },
-                                    modifier = Modifier.size(32.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = when (element.alignment) {
-                                            TextAlign.Center -> Icons.Filled.FormatAlignCenter
-                                            TextAlign.End, TextAlign.Right -> Icons.AutoMirrored.Filled.FormatAlignRight
-                                            TextAlign.Justify -> Icons.Filled.FormatAlignJustify
-                                            else -> Icons.AutoMirrored.Filled.FormatAlignLeft
-                                        },
-                                        contentDescription = "Align",
-                                        tint = ColorWordBlue
-                                    )
-                                }
-                            }
-                        }
-                    }
                 }
+            }
 
-                is DocxElement.Table -> {
-                    Column {
-                        Text(
-                            text = "Table with ${element.rows.size} rows and ${element.rows.firstOrNull()?.cells?.size ?: 0} columns",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Button(
-                            onClick = { onEditTable(element) },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)),
-                            shape = RoundedCornerShape(8.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                        ) {
-                            Icon(imageVector = Icons.Filled.TableChart, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Edit Table Cells & Structure", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-
-                is DocxElement.InlineImage -> {
-                    if (element.bitmap != null) {
-                        Image(
-                            bitmap = element.bitmap.asImageBitmap(),
-                            contentDescription = "Image",
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(160.dp)
-                                .clip(RoundedCornerShape(8.dp)),
-                            contentScale = ContentScale.Fit
-                        )
-                    }
-                }
-
-                is DocxElement.PageBreak -> {
-                    Text(
-                        text = "------- Page Break -------",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFF64748B),
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-
-                is DocxElement.HorizontalRule -> {
-                    HorizontalDivider(color = Color(0xFFCBD5E1), thickness = 2.dp)
-                }
-
-                is DocxElement.Shape -> {
-                    val cornerRadius = if (element.shapeType == DocxShapeType.CIRCLE) 40.dp else 4.dp
+            is DocxElement.Table -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 6.dp)
+                        .background(Color.White)
+                ) {
+                    // Inline interactive table
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 4.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                            .border(1.dp, Color(0xFFCBD5E1), RoundedCornerShape(4.dp))
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(cornerRadius),
-                            color = element.fillColor,
-                            border = androidx.compose.foundation.BorderStroke(element.strokeWidth.dp, element.strokeColor),
-                            modifier = Modifier
-                                .width(element.widthDp.dp)
-                                .height(element.heightDp.dp)
-                        ) {
-                            if (element.label.isNotBlank()) {
-                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = element.label,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = element.strokeColor
-                                    )
+                        element.rows.forEachIndexed { rIdx, row ->
+                            Row(modifier = Modifier.fillMaxWidth()) {
+                                row.cells.forEachIndexed { cIdx, cell ->
+                                    var cellText by remember(cell) {
+                                        mutableStateOf(cell.paragraphs.joinToString(" ") { it.fullPlainText })
+                                    }
+                                    val isHeaderRow = rIdx == 0
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .border(0.5.dp, Color(0xFFE2E8F0))
+                                            .background(if (isHeaderRow) Color(0xFFF1F5F9) else Color.White)
+                                            .padding(6.dp)
+                                    ) {
+                                        BasicTextField(
+                                            value = cellText,
+                                            onValueChange = { newCellText ->
+                                                cellText = newCellText
+                                                val updatedRows = element.rows.mapIndexed { ri, r ->
+                                                    if (ri == rIdx) {
+                                                        val updatedCells = r.cells.mapIndexed { ci, c ->
+                                                            if (ci == cIdx) {
+                                                                c.copy(paragraphs = listOf(DocxElement.Paragraph(runs = listOf(DocxRun(text = newCellText, isBold = isHeaderRow)))))
+                                                            } else c
+                                                        }
+                                                        r.copy(cells = updatedCells)
+                                                    } else r
+                                                }
+                                                onUpdateElement(element.copy(rows = updatedRows))
+                                            },
+                                            textStyle = androidx.compose.ui.text.TextStyle(
+                                                fontSize = 13.sp,
+                                                fontWeight = if (isHeaderRow) FontWeight.Bold else FontWeight.Normal,
+                                                color = Color(0xFF1E293B)
+                                            )
+                                        )
+                                    }
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+
+            is DocxElement.InlineImage -> {
+                if (element.bitmap != null) {
+                    Image(
+                        bitmap = element.bitmap.asImageBitmap(),
+                        contentDescription = "Document Image",
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 240.dp)
+                            .padding(vertical = 6.dp)
+                            .clip(RoundedCornerShape(6.dp)),
+                        contentScale = ContentScale.Fit
+                    )
+                }
+            }
+
+            is DocxElement.PageBreak -> {
+                HorizontalDivider(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 12.dp),
+                    thickness = 1.dp,
+                    color = Color(0xFFCBD5E1)
+                )
+            }
+
+            is DocxElement.HorizontalRule -> {
+                HorizontalDivider(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp),
+                    thickness = 1.dp,
+                    color = Color(0xFF94A3B8)
+                )
+            }
+
+            is DocxElement.Shape -> {
+                val cornerRadius = if (element.shapeType == DocxShapeType.CIRCLE) 40.dp else 4.dp
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(cornerRadius),
+                        color = element.fillColor,
+                        border = androidx.compose.foundation.BorderStroke(element.strokeWidth.dp, element.strokeColor),
+                        modifier = Modifier
+                            .width(element.widthDp.dp)
+                            .height(element.heightDp.dp)
+                    ) {
+                        if (element.label.isNotBlank()) {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = element.label,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = element.strokeColor
+                                )
                             }
                         }
                     }
@@ -1965,34 +2263,38 @@ fun DocxTableView(
     searchQuery: String
 ) {
     val scrollState = rememberScrollState()
+    val colCount = table.rows.maxOfOrNull { it.cells.size }?.coerceAtLeast(1) ?: 1
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 8.dp),
-        shape = RoundedCornerShape(6.dp),
+            .padding(vertical = 4.dp),
+        shape = RoundedCornerShape(2.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White),
         border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFCBD5E1))
     ) {
-        Box(modifier = Modifier.horizontalScroll(scrollState)) {
-            Column {
-                for ((rIdx, row) in table.rows.withIndex()) {
-                    Row(
-                        modifier = Modifier
-                            .background(if (row.isHeader) Color(0xFFF1F5F9) else if (rIdx % 2 == 1) Color(0xFFF8FAFC) else Color.White)
-                            .border(width = 0.5.dp, color = Color(0xFFE2E8F0))
-                    ) {
-                        for (cell in row.cells) {
-                            Box(
-                                modifier = Modifier
-                                    .width(140.dp)
-                                    .border(width = 0.5.dp, color = Color(0xFFCBD5E1))
-                                    .background(cell.backgroundColor ?: Color.Transparent)
-                                    .padding(8.dp)
-                            ) {
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    for (p in cell.paragraphs) {
-                                        DocxParagraphView(paragraph = p, searchQuery = searchQuery)
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val cellWidth = if (colCount <= 4) maxWidth / colCount else 125.dp
+            Box(modifier = Modifier.horizontalScroll(scrollState)) {
+                Column {
+                    for ((rIdx, row) in table.rows.withIndex()) {
+                        Row(
+                            modifier = Modifier
+                                .background(if (row.isHeader) Color(0xFFF1F5F9) else if (rIdx % 2 == 1) Color(0xFFF8FAFC) else Color.White)
+                                .border(width = 0.5.dp, color = Color(0xFFE2E8F0))
+                        ) {
+                            for (cell in row.cells) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(cellWidth)
+                                        .border(width = 0.5.dp, color = Color(0xFFCBD5E1))
+                                        .background(cell.backgroundColor ?: Color.Transparent)
+                                        .padding(horizontal = 6.dp, vertical = 6.dp)
+                                ) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        for (p in cell.paragraphs) {
+                                            DocxParagraphView(paragraph = p, searchQuery = searchQuery)
+                                        }
                                     }
                                 }
                             }

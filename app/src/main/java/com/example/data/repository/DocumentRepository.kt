@@ -105,10 +105,28 @@ class DocumentRepository(
     }
 
     suspend fun ensureSampleDocumentsExist() = withContext(Dispatchers.IO) {
-        val initialSamples = com.example.data.engine.SampleDocumentProvider.createInitialSampleDocuments(context)
-        if (initialSamples.isNotEmpty()) {
-            documentDao.insertDocuments(initialSamples)
+        // Remove all previous demo/sample document records
+        val demoNames = setOf(
+            "Executive_Business_Report.docx",
+            "Project_Overview_Guide.pdf",
+            "Q3_Financial_Performance.xlsx",
+            "Corporate_Strategy_Deck.pptx",
+            "Meeting_Notes_Action_Items.txt",
+            "Invoice_Template.xlsx",
+            "Business_Pitch_Deck.pptx"
+        )
+        try {
+            val allInDb = documentDao.getAllDocuments().first()
+            for (doc in allInDb) {
+                if (doc.displayName in demoNames) {
+                    documentDao.deleteDocumentPermanently(doc.uriString)
+                }
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
         }
+
+        // Scan all real documents on the phone
         scanDeviceDocuments()
     }
 
@@ -116,7 +134,9 @@ class DocumentRepository(
         val scannedDocs = mutableListOf<DocumentItem>()
         val foundUris = mutableSetOf<String>()
 
-        // 1. Query MediaStore.Files for documents on the phone
+        val validExtensions = setOf("pdf", "doc", "docx", "xls", "xlsx", "csv", "ppt", "pptx", "txt", "rtf", "odt", "ods", "odp", "wps", "dot", "dotx")
+
+        // 1. Query MediaStore.Files across external storage volumes for all documents on the phone
         try {
             val collection = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
                 android.provider.MediaStore.Files.getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL)
@@ -141,7 +161,12 @@ class DocumentRepository(
                     "${android.provider.MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE '%.csv' OR " +
                     "${android.provider.MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE '%.ppt' OR " +
                     "${android.provider.MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE '%.pptx' OR " +
-                    "${android.provider.MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE '%.txt'" +
+                    "${android.provider.MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE '%.txt' OR " +
+                    "${android.provider.MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE '%.rtf' OR " +
+                    "${android.provider.MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE '%.odt' OR " +
+                    "${android.provider.MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE '%.ods' OR " +
+                    "${android.provider.MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE '%.odp' OR " +
+                    "${android.provider.MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE '%.wps'" +
                     ")"
 
             context.contentResolver.query(
@@ -172,10 +197,10 @@ class DocumentRepository(
                         val ext = name.substringAfterLast('.', "").lowercase()
                         val fileType = when (ext) {
                             "pdf" -> DocumentFileType.PDF
-                            "doc", "docx" -> DocumentFileType.WORD
-                            "xls", "xlsx", "csv" -> DocumentFileType.EXCEL
-                            "ppt", "pptx" -> DocumentFileType.POWERPOINT
-                            "txt" -> DocumentFileType.TEXT
+                            "doc", "docx", "dot", "dotx", "wps", "rtf", "odt" -> DocumentFileType.WORD
+                            "xls", "xlsx", "csv", "ods" -> DocumentFileType.EXCEL
+                            "ppt", "pptx", "odp" -> DocumentFileType.POWERPOINT
+                            "txt", "log", "json", "xml", "md" -> DocumentFileType.TEXT
                             else -> DocumentFileType.OTHER
                         }
 
@@ -197,20 +222,35 @@ class DocumentRepository(
             e.printStackTrace()
         }
 
-        // 2. Direct folder scan in public & app storage directories
-        val targetDirs = listOfNotNull(
-            android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOCUMENTS),
-            android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS),
-            context.getExternalFilesDir(null),
-            context.filesDir
-        )
+        // 2. Direct folder scan across public phone storage & common document directories
+        val targetDirs = mutableListOf<File>()
+        try {
+            android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOCUMENTS)?.let { targetDirs.add(it) }
+            android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)?.let { targetDirs.add(it) }
+            android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DCIM)?.let { targetDirs.add(it) }
+            android.os.Environment.getExternalStorageDirectory()?.let { targetDirs.add(it) }
+            context.getExternalFilesDir(null)?.let { targetDirs.add(it) }
+            context.filesDir?.let { targetDirs.add(it) }
 
-        val validExtensions = setOf("pdf", "doc", "docx", "xls", "xlsx", "csv", "ppt", "pptx", "txt")
+            // Common app document storage folders on Android
+            val extRoot = android.os.Environment.getExternalStorageDirectory()
+            if (extRoot != null && extRoot.exists()) {
+                val whatsappDoc = File(extRoot, "WhatsApp/Media/WhatsApp Documents")
+                if (whatsappDoc.exists()) targetDirs.add(whatsappDoc)
+                val telegramDoc = File(extRoot, "Telegram/Telegram Documents")
+                if (telegramDoc.exists()) targetDirs.add(telegramDoc)
+                val androidMediaWhatsapp = File(extRoot, "Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Documents")
+                if (androidMediaWhatsapp.exists()) targetDirs.add(androidMediaWhatsapp)
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
 
-        for (dir in targetDirs) {
+        for (dir in targetDirs.distinct()) {
             try {
                 if (dir.exists() && dir.isDirectory) {
-                    dir.walkTopDown().maxDepth(3).filter { file ->
+                    val maxScanDepth = if (dir == android.os.Environment.getExternalStorageDirectory()) 2 else 4
+                    dir.walkTopDown().maxDepth(maxScanDepth).filter { file ->
                         file.isFile && file.extension.lowercase() in validExtensions
                     }.forEach { file ->
                         val uriStr = Uri.fromFile(file).toString()
@@ -219,10 +259,10 @@ class DocumentRepository(
                             val ext = file.extension.lowercase()
                             val fileType = when (ext) {
                                 "pdf" -> DocumentFileType.PDF
-                                "doc", "docx" -> DocumentFileType.WORD
-                                "xls", "xlsx", "csv" -> DocumentFileType.EXCEL
-                                "ppt", "pptx" -> DocumentFileType.POWERPOINT
-                                "txt" -> DocumentFileType.TEXT
+                                "doc", "docx", "dot", "dotx", "wps", "rtf", "odt" -> DocumentFileType.WORD
+                                "xls", "xlsx", "csv", "ods" -> DocumentFileType.EXCEL
+                                "ppt", "pptx", "odp" -> DocumentFileType.POWERPOINT
+                                "txt", "log", "json", "xml", "md" -> DocumentFileType.TEXT
                                 else -> DocumentFileType.OTHER
                             }
                             scannedDocs.add(

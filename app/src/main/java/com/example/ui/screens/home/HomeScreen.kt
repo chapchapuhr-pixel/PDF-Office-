@@ -493,7 +493,7 @@ fun HomeScreen(
                 }
             }
 
-            // Recent Documents Section
+            // Documents Section
             item {
                 Row(
                     modifier = Modifier
@@ -502,8 +502,23 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val currentCategoryTitle = when (selectedCategoryFilter) {
+                        DocumentFileType.PDF -> "PDF DOCUMENTS"
+                        DocumentFileType.WORD -> "WORD DOCUMENTS"
+                        DocumentFileType.EXCEL -> "EXCEL SPREADSHEETS"
+                        DocumentFileType.POWERPOINT -> "POWERPOINT PRESENTATIONS"
+                        DocumentFileType.TEXT -> "TEXT DOCUMENTS"
+                        DocumentFileType.IMAGE -> "IMAGE DOCUMENTS"
+                        else -> "ALL DOCUMENTS"
+                    }
+                    val currentCount = if (selectedCategoryFilter != null) {
+                        allDocs.count { it.fileType == selectedCategoryFilter }
+                    } else {
+                        allDocs.size
+                    }
+
                     Text(
-                        text = if (selectedCategoryFilter != null) "${selectedCategoryFilter!!.categoryName.uppercase()} DOCUMENTS" else "RECENT DOCUMENTS",
+                        text = "$currentCategoryTitle ($currentCount)",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary,
@@ -515,7 +530,7 @@ fun HomeScreen(
             val displayDocs = if (selectedCategoryFilter != null) {
                 allDocs.filter { it.fileType == selectedCategoryFilter }
             } else {
-                recentDocs
+                allDocs
             }
 
             if (displayDocs.isEmpty()) {
@@ -549,14 +564,14 @@ fun HomeScreen(
                             }
                             Spacer(modifier = Modifier.height(12.dp))
                             Text(
-                                text = "No documents found",
+                                text = "No documents found on device",
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Tap '+ New Doc' or '+ Scan' to create your first document.",
+                                text = "Use 'Open File' to browse internal files or create a new document.",
                                 fontSize = 13.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

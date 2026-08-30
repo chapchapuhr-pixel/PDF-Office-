@@ -88,12 +88,7 @@ fun NewDocumentScreen(
                     title = name,
                     elements = listOf(
                         DocxElement.Paragraph(
-                            runs = listOf(DocxRun(text = name, isBold = true, fontSizeSp = 20f, color = ColorWordBlue)),
-                            isHeading = true,
-                            headingLevel = 1
-                        ),
-                        DocxElement.Paragraph(
-                            runs = listOf(DocxRun(text = "Start typing your document here..."))
+                            runs = listOf(DocxRun(text = ""))
                         )
                     )
                 )
