@@ -38,6 +38,18 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
     val selectedUris = MutableStateFlow<Set<String>>(emptySet())
     val isMultiSelectMode = MutableStateFlow(false)
 
+    init {
+        viewModelScope.launch {
+            repository.scanDeviceDocuments()
+        }
+    }
+
+    fun scanStorage() {
+        viewModelScope.launch {
+            repository.scanDeviceDocuments()
+        }
+    }
+
     val allDocuments: StateFlow<List<DocumentItem>> = combine(
         repository.allDocuments,
         selectedFilterType,

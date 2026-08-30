@@ -903,11 +903,15 @@ fun PdfToolsScreen(
                                     downloadButtonLabel = if (mergeIsDownloaded) "Download Again" else "Download Merged PDF",
                                     onDownload = {
                                         val file = mergeGeneratedFile ?: return@SuccessView
+                                        val docItem = mergeGeneratedDocItem
                                         scope.launch {
                                             val dateSlug = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
                                             pdfEngine.saveFileToPublicDownloads(context, file, "merged-$dateSlug.pdf", "application/pdf")
                                             mergeIsDownloaded = true
                                             Toast.makeText(context, "✓ Saved merged PDF to Downloads folder", Toast.LENGTH_LONG).show()
+                                            if (docItem != null) {
+                                                onOpenDocument(docItem)
+                                            }
                                         }
                                     },
                                     onOpen = mergeGeneratedDocItem?.let { doc -> { onOpenDocument(doc) } },
@@ -1231,6 +1235,7 @@ fun PdfToolsScreen(
                                     },
                                     onDownload = {
                                         val file = splitGeneratedFile ?: return@SuccessView
+                                        val docItem = splitGeneratedDocItem
                                         scope.launch {
                                             val dateSlug = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
                                             if (splitIsZipResult) {
@@ -1239,6 +1244,9 @@ fun PdfToolsScreen(
                                             } else {
                                                 pdfEngine.saveFileToPublicDownloads(context, file, "split-pages-$dateSlug.pdf", "application/pdf")
                                                 Toast.makeText(context, "✓ Saved PDF to Downloads folder", Toast.LENGTH_LONG).show()
+                                                if (docItem != null) {
+                                                    onOpenDocument(docItem)
+                                                }
                                             }
                                             splitIsDownloaded = true
                                         }
@@ -1593,11 +1601,15 @@ fun PdfToolsScreen(
                                     downloadButtonLabel = if (organizeIsDownloaded) "Download Again" else "Download PDF",
                                     onDownload = {
                                         val file = organizeGeneratedFile ?: return@SuccessView
+                                        val docItem = organizeGeneratedDocItem
                                         scope.launch {
                                             val dateSlug = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
                                             pdfEngine.saveFileToPublicDownloads(context, file, "organized-$dateSlug.pdf", "application/pdf")
                                             organizeIsDownloaded = true
                                             Toast.makeText(context, "✓ Saved organized PDF to Downloads folder", Toast.LENGTH_LONG).show()
+                                            if (docItem != null) {
+                                                onOpenDocument(docItem)
+                                            }
                                         }
                                     },
                                     onOpen = organizeGeneratedDocItem?.let { doc -> { onOpenDocument(doc) } },

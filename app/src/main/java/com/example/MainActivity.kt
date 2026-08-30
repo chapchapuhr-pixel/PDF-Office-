@@ -65,8 +65,9 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         // Initialize AdMob SDK & preload Rewarded Ad
-        MobileAds.initialize(this)
-        RewardedAdManager.loadAd(this)
+        MobileAds.initialize(this) {
+            RewardedAdManager.loadAd(this)
+        }
 
         val intentUri = intent?.data
 
@@ -150,19 +151,6 @@ fun DocuProApp(initialUri: Uri? = null) {
                 DocuProBottomNav(
                     currentRoute = currentRoute,
                     onNavigate = { route ->
-                        if (route == Screen.Files.route) {
-                            openPhoneFilesLauncher.launch(
-                                arrayOf(
-                                    "application/pdf",
-                                    "application/msword",
-                                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                                    "application/vnd.ms-excel",
-                                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                                    "text/plain",
-                                    "image/*"
-                                )
-                            )
-                        }
                         navController.navigate(route) {
                             popUpTo(navController.graph.findStartDestination().id) {
                                 saveState = true

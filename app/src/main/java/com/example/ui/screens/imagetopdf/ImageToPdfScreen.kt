@@ -237,12 +237,16 @@ fun ImageToPdfScreen(
 
     fun downloadPdf() {
         val file = generatedFile ?: return
+        val docItem = generatedDocItem
         scope.launch {
             val dateSlug = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
             val targetName = "images-to-pdf-$dateSlug.pdf"
             val savedUri = pdfEngine.saveFileToPublicDownloads(context, file, targetName, "application/pdf")
             isDownloaded = true
-            Toast.makeText(context, "✓ PDF saved to Downloads folder", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, "✓ PDF saved to Downloads folder", Toast.LENGTH_SHORT).show()
+            if (docItem != null) {
+                onOpenDocument(docItem)
+            }
         }
     }
 
