@@ -39,6 +39,7 @@ sealed class Screen(val route: String) {
         fun createRoute(uri: String): String = "document_details/${Uri.encode(uri)}"
     }
 
+    object BlankDocxEditor : Screen("blank_docx_editor")
     object SafeArea : Screen("safe_area")
     object SafeAreaSettings : Screen("safe_area_settings")
 }

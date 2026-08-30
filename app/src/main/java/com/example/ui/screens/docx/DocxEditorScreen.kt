@@ -17,6 +17,7 @@ import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -151,6 +152,7 @@ import com.example.data.engine.DocxDocumentModel
 import com.example.data.engine.DocxElement
 import com.example.data.engine.DocxPage
 import com.example.data.engine.DocxRun
+import com.example.data.engine.DocxShapeType
 import com.example.data.engine.DocxTableCell
 import com.example.data.engine.DocxTableRow
 import com.example.data.engine.WordDocumentEngine
@@ -634,31 +636,135 @@ fun DocxEditorScreen(
 
                     when (viewMode) {
                         DocxViewMode.PAGINATED_PRINT -> {
-                            // Authentic Microsoft Word / WPS Print Preview pages
+                            // Authentic Microsoft Word / WPS Print Preview pages - FIT PAGE Default
+                            val pages = model?.pages ?: emptyList()
+                            val pagePagerState = androidx.compose.foundation.pager.rememberPagerState(pageCount = { pages.size.coerceAtLeast(1) })
+                            
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .pointerInput(Unit) {
                                         detectTransformGestures { _, _, zoom, _ ->
-                                            zoomScale = (zoomScale * zoom).coerceIn(0.6f, 2.5f)
+                                            zoomScale = (zoomScale * zoom).coerceIn(0.7f, 2.5f)
                                         }
                                     }
                             ) {
-                                LazyColumn(
-                                    state = listState,
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 20.dp),
-                                    verticalArrangement = Arrangement.spacedBy(20.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    val pages = model?.pages ?: emptyList()
-                                    itemsIndexed(pages) { index, page ->
-                                        DocxPageSheetView(
-                                            page = page,
-                                            totalPages = pages.size,
-                                            zoomScale = zoomScale,
-                                            searchQuery = searchQuery,
-                                            onImageClick = { previewImageBitmap = it }
+                                if (pages.isEmpty()) {
+                                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                        CircularProgressIndicator(color = ColorWordBlue)
+                                    }
+                                } else {
+                                    androidx.compose.foundation.pager.HorizontalPager(
+                                        state = pagePagerState,
+                                        modifier = Modifier.fillMaxSize()
+                                    ) { pageIdx ->
+                                        val page = pages.getOrNull(pageIdx)
+                                        if (page != null) {
+                                            BoxWithConstraints(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .padding(horizontal = 12.dp, vertical = 16.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                val availW = maxWidth
+                                                val availH = maxHeight
+                                                
+                                                Card(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .graphicsLayer {
+                                                            scaleX = zoomScale
+                                                            scaleY = zoomScale
+                                                        }
+                                                        .shadow(elevation = 10.dp, shape = RoundedCornerShape(4.dp)),
+                                                    shape = RoundedCornerShape(4.dp),
+                                                    colors = CardDefaults.cardColors(containerColor = Color.White)
+                                                ) {
+                                                    Column(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .padding(horizontal = 24.dp, vertical = 24.dp)
+                                                    ) {
+                                                        // Header
+                                                        Row(
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .padding(bottom = 8.dp),
+                                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                                            verticalAlignment = Alignment.CenterVertically
+                                                        ) {
+                                                            Text(
+                                                                text = page.headerText ?: fileName,
+                                                                fontSize = 11.sp,
+                                                                color = Color.Gray,
+                                                                fontWeight = FontWeight.Medium
+                                                            )
+                                                            Text(
+                                                                text = "Page ${page.pageNumber} of ${pages.size}",
+                                                                fontSize = 11.sp,
+                                                                color = ColorWordBlue,
+                                                                fontWeight = FontWeight.Bold
+                                                            )
+                                                        }
+                                                        HorizontalDivider(color = Color(0xFFE2E8F0), thickness = 1.dp)
+                                                        Spacer(modifier = Modifier.height(12.dp))
+
+                                                        // Page Content Elements
+                                                        SelectionContainer {
+                                                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                                for (element in page.elements) {
+                                                                    DocxElementRenderer(
+                                                                        element = element,
+                                                                        searchQuery = searchQuery,
+                                                                        onImageClick = { previewImageBitmap = it }
+                                                                    )
+                                                                }
+                                                            }
+                                                        }
+
+                                                        Spacer(modifier = Modifier.height(16.dp))
+                                                        HorizontalDivider(color = Color(0xFFE2E8F0), thickness = 1.dp)
+                                                        Spacer(modifier = Modifier.height(8.dp))
+
+                                                        // Footer
+                                                        Row(
+                                                            modifier = Modifier.fillMaxWidth(),
+                                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                                            verticalAlignment = Alignment.CenterVertically
+                                                        ) {
+                                                            Text(
+                                                                text = page.footerText ?: "DocuPro Office Suite",
+                                                                fontSize = 10.sp,
+                                                                color = Color.LightGray
+                                                            )
+                                                            Text(
+                                                                text = "Page ${page.pageNumber}",
+                                                                fontSize = 10.sp,
+                                                                color = Color.Gray
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Bottom Page Badge
+                                if (pages.isNotEmpty()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .padding(bottom = 12.dp)
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .background(Color.Black.copy(alpha = 0.6f))
+                                            .padding(horizontal = 14.dp, vertical = 6.dp)
+                                    ) {
+                                        Text(
+                                            text = "Page ${pagePagerState.currentPage + 1} of ${pages.size} (Fit Page)",
+                                            color = Color.White,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold
                                         )
                                     }
                                 }
@@ -1217,6 +1323,7 @@ fun WpsElementEditorCard(
                         is DocxElement.Paragraph -> if (element.isHeading) Color(0xFFDBEAFE) else Color(0xFFF1F5F9)
                         is DocxElement.Table -> Color(0xFFDCFCE7)
                         is DocxElement.InlineImage -> Color(0xFFFEF3C7)
+                        is DocxElement.Shape -> Color(0xFFE0E7FF)
                         is DocxElement.PageBreak -> Color(0xFFEDE9FE)
                         is DocxElement.HorizontalRule -> Color(0xFFF1F5F9)
                     }
@@ -1231,6 +1338,7 @@ fun WpsElementEditorCard(
                             }
                             is DocxElement.Table -> "Table (${element.rows.size} rows)"
                             is DocxElement.InlineImage -> "Image"
+                            is DocxElement.Shape -> "Shape (${element.shapeType.label})"
                             is DocxElement.PageBreak -> "Page Break"
                             is DocxElement.HorizontalRule -> "Horizontal Line"
                         },
@@ -1472,6 +1580,36 @@ fun WpsElementEditorCard(
                 is DocxElement.HorizontalRule -> {
                     HorizontalDivider(color = Color(0xFFCBD5E1), thickness = 2.dp)
                 }
+
+                is DocxElement.Shape -> {
+                    val cornerRadius = if (element.shapeType == DocxShapeType.CIRCLE) 40.dp else 4.dp
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(cornerRadius),
+                            color = element.fillColor,
+                            border = androidx.compose.foundation.BorderStroke(element.strokeWidth.dp, element.strokeColor),
+                            modifier = Modifier
+                                .width(element.widthDp.dp)
+                                .height(element.heightDp.dp)
+                        ) {
+                            if (element.label.isNotBlank()) {
+                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = element.label,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = element.strokeColor
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -1531,6 +1669,24 @@ fun DocxReflowElementRenderer(
         }
         is DocxElement.InlineImage -> {
             DocxImageView(image = element, onImageClick = onImageClick)
+        }
+        is DocxElement.Shape -> {
+            val cornerRadius = if (element.shapeType == DocxShapeType.CIRCLE) 40.dp else 4.dp
+            Surface(
+                shape = RoundedCornerShape(cornerRadius),
+                color = element.fillColor,
+                border = androidx.compose.foundation.BorderStroke(element.strokeWidth.dp, element.strokeColor),
+                modifier = Modifier
+                    .padding(vertical = 6.dp)
+                    .width(element.widthDp.dp)
+                    .height(element.heightDp.dp)
+            ) {
+                if (element.label.isNotBlank()) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(text = element.label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = element.strokeColor)
+                    }
+                }
+            }
         }
         is DocxElement.PageBreak -> {
             HorizontalDivider(color = Color(0xFF94A3B8).copy(alpha = 0.5f), modifier = Modifier.padding(vertical = 12.dp))
@@ -1648,6 +1804,24 @@ fun DocxElementRenderer(
         }
         is DocxElement.InlineImage -> {
             DocxImageView(image = element, onImageClick = onImageClick)
+        }
+        is DocxElement.Shape -> {
+            val cornerRadius = if (element.shapeType == DocxShapeType.CIRCLE) 40.dp else 4.dp
+            Surface(
+                shape = RoundedCornerShape(cornerRadius),
+                color = element.fillColor,
+                border = androidx.compose.foundation.BorderStroke(element.strokeWidth.dp, element.strokeColor),
+                modifier = Modifier
+                    .padding(vertical = 6.dp)
+                    .width(element.widthDp.dp)
+                    .height(element.heightDp.dp)
+            ) {
+                if (element.label.isNotBlank()) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(text = element.label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = element.strokeColor)
+                    }
+                }
+            }
         }
         is DocxElement.HorizontalRule -> {
             HorizontalDivider(

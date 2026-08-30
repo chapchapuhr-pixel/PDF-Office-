@@ -45,6 +45,7 @@ class WordDocumentEngine : DocumentEngine {
                         }
                     }
                     is DocxElement.InlineImage -> "[Image: ${element.caption ?: element.imageId}]"
+                    is DocxElement.Shape -> "[Shape: ${element.shapeType.label}${if (element.label.isNotBlank()) " - ${element.label}" else ""}]"
                     is DocxElement.PageBreak -> "--- Page Break ---"
                     is DocxElement.HorizontalRule -> "------------------"
                 }
@@ -585,6 +586,7 @@ class WordDocumentEngine : DocumentEngine {
                 }
                 is DocxElement.Table -> elem.rows.size * 3
                 is DocxElement.InlineImage -> 12
+                is DocxElement.Shape -> 6
                 is DocxElement.PageBreak -> 100
                 is DocxElement.HorizontalRule -> 1
             }
@@ -936,6 +938,11 @@ class WordDocumentEngine : DocumentEngine {
                 }
                 is DocxElement.HorizontalRule -> {
                     sb.append("""    <w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="CBD5E1"/></w:pBdr></w:pPr></w:p>
+""")
+                }
+                is DocxElement.Shape -> {
+                    val labelXml = if (element.label.isNotBlank()) "<w:r><w:rPr><w:b/><w:sz w:val=\"24\"/></w:rPr><w:t>${escapeXml(element.label)}</w:t></w:r>" else ""
+                    sb.append("""    <w:p><w:pPr><w:jc w:val="center"/><w:pBdr><w:bottom w:val="single" w:sz="12" w:space="4" w:color="2563EB"/></w:pBdr></w:pPr>$labelXml</w:p>
 """)
                 }
             }

@@ -27,6 +27,31 @@ data class ParsedDocumentContent(
 
 /* ---------------- DOCX MODELS ---------------- */
 
+enum class PageSizeOption(val label: String, val widthMm: Float, val heightMm: Float) {
+    A4("A4 (210 × 297 mm)", 210f, 297f),
+    LETTER("Letter (8.5 × 11 in)", 215.9f, 279.4f),
+    LEGAL("Legal (8.5 × 14 in)", 215.9f, 355.6f),
+    A5("A5 (148 × 210 mm)", 148f, 210f)
+}
+
+enum class PageOrientationOption(val label: String) {
+    PORTRAIT("Portrait"),
+    LANDSCAPE("Landscape")
+}
+
+enum class PageMarginOption(val label: String, val paddingDp: Int) {
+    NORMAL("Normal (24 dp)", 24),
+    NARROW("Narrow (12 dp)", 12),
+    WIDE("Wide (36 dp)", 36)
+}
+
+enum class DocxShapeType(val label: String) {
+    RECTANGLE("Rectangle"),
+    CIRCLE("Circle / Oval"),
+    LINE("Horizontal Line"),
+    ARROW("Right Arrow")
+}
+
 data class DocxDocumentModel(
     val title: String,
     val elements: List<DocxElement> = emptyList(),
@@ -36,7 +61,12 @@ data class DocxDocumentModel(
     val characterCount: Int = 0,
     val paragraphCount: Int = 0,
     val tableCount: Int = 0,
-    val imageCount: Int = 0
+    val imageCount: Int = 0,
+    val pageSize: PageSizeOption = PageSizeOption.A4,
+    val orientation: PageOrientationOption = PageOrientationOption.PORTRAIT,
+    val margin: PageMarginOption = PageMarginOption.NORMAL,
+    val headerText: String = "",
+    val footerText: String = ""
 )
 
 data class DocxPage(
@@ -57,7 +87,8 @@ sealed class DocxElement {
         val listIndex: Int = 1,
         val topSpacingDp: Int = 4,
         val bottomSpacingDp: Int = 4,
-        val indentLevel: Int = 0
+        val indentLevel: Int = 0,
+        val lineSpacingMultiplier: Float = 1.15f
     ) : DocxElement() {
         val fullPlainText: String
             get() = runs.joinToString("") { it.text }
@@ -75,6 +106,16 @@ sealed class DocxElement {
         val displayWidthDp: Int = 300,
         val displayHeightDp: Int = 200,
         val caption: String? = null
+    ) : DocxElement()
+
+    data class Shape(
+        val shapeType: DocxShapeType,
+        val widthDp: Int = 240,
+        val heightDp: Int = 80,
+        val strokeColor: Color = Color(0xFF2563EB),
+        val fillColor: Color = Color(0xFFE0E7FF),
+        val strokeWidth: Float = 2f,
+        val label: String = ""
     ) : DocxElement()
 
     data class PageBreak(val pageNumber: Int = 1) : DocxElement()

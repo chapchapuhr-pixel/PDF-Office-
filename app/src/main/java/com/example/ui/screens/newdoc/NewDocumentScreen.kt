@@ -52,11 +52,17 @@ import com.example.ui.theme.ColorWordBlue
 import kotlinx.coroutines.launch
 import java.io.File
 
+import com.example.data.engine.DocxDocumentModel
+import com.example.data.engine.DocxElement
+import com.example.data.engine.DocxRun
+import com.example.data.engine.WordDocumentEngine
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NewDocumentScreen(
     onBack: () -> Unit,
-    onOpenDocument: (DocumentItem) -> Unit
+    onOpenDocument: (DocumentItem) -> Unit,
+    onOpenBlankEditor: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -77,6 +83,21 @@ fun NewDocumentScreen(
 
             if (type == DocumentFileType.PDF) {
                 PdfDocumentEngine().createBlankPdf(file, pageCount = 1)
+            } else if (type == DocumentFileType.WORD) {
+                val initialModel = DocxDocumentModel(
+                    title = name,
+                    elements = listOf(
+                        DocxElement.Paragraph(
+                            runs = listOf(DocxRun(text = name, isBold = true, fontSizeSp = 20f, color = ColorWordBlue)),
+                            isHeading = true,
+                            headingLevel = 1
+                        ),
+                        DocxElement.Paragraph(
+                            runs = listOf(DocxRun(text = "Start typing your document here..."))
+                        )
+                    )
+                )
+                WordDocumentEngine().saveDocxToFile(file, initialModel)
             } else {
                 file.writeText(initialContent.ifBlank { "New $name document created with DocuPro." })
             }
@@ -130,10 +151,10 @@ fun NewDocumentScreen(
             item {
                 TemplateCard(
                     title = "Blank Word Document",
-                    description = "Create a new .docx formatted Word document",
+                    description = "Open paginated Word editor with live typing, tables & shapes",
                     icon = Icons.Outlined.Description,
                     brandColor = ColorWordBlue,
-                    onClick = { createAndOpen("Untitled_Word_${System.currentTimeMillis() % 10000}", "docx", DocumentFileType.WORD) }
+                    onClick = { onOpenBlankEditor() }
                 )
             }
             item {

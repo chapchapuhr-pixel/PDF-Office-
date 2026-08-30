@@ -25,6 +25,7 @@ import com.example.data.model.DocumentItem
 import com.example.ui.components.DocuProBottomNav
 import com.example.ui.navigation.Screen
 import com.example.ui.screens.details.DocumentDetailsScreen
+import com.example.ui.screens.docx.BlankDocxEditorScreen
 import com.example.ui.screens.docx.DocxEditorScreen
 import com.example.ui.screens.files.FileManagerScreen
 import com.example.ui.screens.home.HomeScreen
@@ -330,7 +331,18 @@ fun DocuProApp(initialUri: Uri? = null) {
                 composable(Screen.NewDocument.route) {
                     NewDocumentScreen(
                         onBack = { navController.popBackStack() },
-                        onOpenDocument = { doc -> routeToDocumentViewer(doc) }
+                        onOpenDocument = { doc -> routeToDocumentViewer(doc) },
+                        onOpenBlankEditor = { navController.navigate(Screen.BlankDocxEditor.route) }
+                    )
+                }
+
+                // Professional Paginated Blank Document Editor
+                composable(Screen.BlankDocxEditor.route) {
+                    BlankDocxEditorScreen(
+                        onBack = { navController.popBackStack() },
+                        onDocumentSaved = { docItem ->
+                            routeToDocumentViewer(docItem)
+                        }
                     )
                 }
 
